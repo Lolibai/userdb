@@ -1,5 +1,8 @@
-var User = require('../models/user.model')
-var jwt = require('jsonwebtoken')
+import { NextFunction, Request, Response } from 'express'
+import jwt from 'jsonwebtoken'
+import User from '../models/user.model'
+import { DecodedUser } from '../types/auth'
+
 const SECRET = 'extraterrestrial3power2of1hyper-vomit!'
 
 const ERROR_CODES = {
@@ -11,19 +14,25 @@ const ERROR_CODES = {
   NOT_ROOM_ADMIN: 6,
 }
 
-exports.protectRoute = async (req, res, next) => {
+export const protectRoute = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
     if (req.headers && req.headers.authorization) {
       const token = req.headers.authorization
-      let decodedJWT = ''
+      let decodedJWT = {} as DecodedUser
       try {
-        decodedJWT = await jwt.verify(token, SECRET)
-        if (decodedJWT === null) {
+        // jwt.verify is synchronous when no callback is supplied.
+        const verified = jwt.verify(token, SECRET) as DecodedUser | null
+        if (verified === null) {
           return Promise.reject({
             errorCode: ERROR_CODES.EXPIRED_TOKEN_ERROR,
             message: 'Invalid token',
           })
         }
+        decodedJWT = verified
         const user = await User.find({ _id: decodedJWT._id })
         if (user.length === 0) {
           res.status(401)

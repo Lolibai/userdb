@@ -1,6 +1,7 @@
-var express = require("express");
-var authRouter = express.Router();
-var authController = require("../controllers/auth.controller");
+import express from 'express'
+import * as authController from '../controllers/auth.controller'
+
+const authRouter = express.Router()
 
 /**
  * @typedef AuthLogin
@@ -15,6 +16,6 @@ var authController = require("../controllers/auth.controller");
  * @returns {object} 200 - Token and user
  * @returns {Error}  default - Unexpected error
  */
-authRouter.post("/login", authController.login);
+authRouter.post('/login', authController.login)
 
-module.exports = authRouter;
+export default authRouter

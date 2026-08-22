@@ -1,9 +1,10 @@
-var express = require('express')
-var userRouter = express.Router()
-var userController = require('../controllers/user.controller')
-const { protectRoute } = require('../services/auth.service')
+import express from 'express'
+import * as userController from '../controllers/user.controller'
+import { protectRoute } from '../services/auth.service'
 
-userRouter.get('/', protectRoute, userController.default)
+const userRouter = express.Router()
+
+userRouter.get('/', protectRoute, userController.root)
 /**
  * @typedef User
  * @property {string} name.required
@@ -74,4 +75,4 @@ userRouter.delete('/user/:id', protectRoute, userController.removeUser)
  */
 userRouter.delete('/users', protectRoute, userController.removeAllUsers)
 
-module.exports = userRouter
+export default userRouter

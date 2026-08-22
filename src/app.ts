@@ -1,16 +1,22 @@
-var express = require('express')
-var app = express()
-var bodyParser = require('body-parser')
-var mongoose = require('mongoose')
-var port = 8081
-var { database } = require('./config')
-var userRouter = require('./routes/user.routes')
-var authRouter = require('./routes/auth.routes')
-var cors = require('cors')
-var expressSwagger = require('express-swagger-generator')(app)
-var swaggerUi = require('express-swaggerize-ui')
+import express, { NextFunction, Request, Response } from 'express'
+import bodyParser from 'body-parser'
+import mongoose from 'mongoose'
+import cors from 'cors'
+import { createServer } from 'http'
+import { Server } from 'socket.io'
+import expressSwaggerGenerator from 'express-swagger-generator'
+import swaggerUi from 'express-swaggerize-ui'
+import { database } from './config'
+import userRouter from './routes/user.routes'
+import authRouter from './routes/auth.routes'
+import { onconnect } from './services/sockets/websocket.service'
+import { AppServer } from './types/auth'
 
-mongoose.connect(database, { useNewUrlParser: true, useCreateIndex: true })
+const app = express()
+const port = 8081
+const expressSwagger = expressSwaggerGenerator(app)
+
+mongoose.connect(database)
 
 app.use(cors())
 app.use(bodyParser.json())
@@ -20,7 +26,7 @@ app.use(
   }),
 )
 
-app.use((req, res, next) => {
+app.use((req: Request, res: Response, next: NextFunction) => {
   res.header('Access-Control-Allow-Origin', '*')
   res.header(
     'Access-Control-Allow-Headers',
@@ -33,7 +39,7 @@ app.use((req, res, next) => {
 app.use('/api', userRouter)
 app.use('/api', authRouter)
 
-let options = {
+const options = {
   swaggerDefinition: {
     info: {
       description: 'This is a sample server',
@@ -50,17 +56,14 @@ let options = {
 }
 expressSwagger(options)
 
-app.use('/api-docs.json', function(req, res) {
-  res.json(require('./path/to/swaggerize/docs.json'))
-})
 app.use('/api-docs', swaggerUi())
 
-var { onconnect } = require('./services/sockets/websocket.service')
+const server = createServer(app)
 
-var server = require('http').createServer(app)
-
-var io = require('socket.io')(server, {
-  origins: 'localhost:3000',
+const io: AppServer = new Server(server, {
+  cors: {
+    origin: 'http://localhost:3000',
+  },
 })
 
 global.io = io

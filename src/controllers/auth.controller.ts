@@ -1,6 +1,7 @@
-var jwt = require('jsonwebtoken')
-var User = require('../models/user.model')
-const bcrypt = require('bcrypt')
+import { Request, Response } from 'express'
+import jwt from 'jsonwebtoken'
+import bcrypt from 'bcrypt'
+import User, { UserDocument } from '../models/user.model'
 
 const TOKEN_EXPIRATION_TIME = '10h'
 const SECRET = 'extraterrestrial3power2of1hyper-vomit!'
@@ -12,8 +13,11 @@ const ERROR_CODES = {
   INTERNAL_SERVER_ERROR: 5,
   NOT_ROOM_ADMIN: 6,
 }
-const isValidPassword = (user, password) => {
-  return new Promise((resolve, reject) => {
+const isValidPassword = (
+  user: UserDocument,
+  password: string,
+): Promise<boolean> => {
+  return new Promise<boolean>((resolve, reject) => {
     return bcrypt.compare(password, user.password, (err, result) => {
       if (err) {
         reject(err)
@@ -22,7 +26,7 @@ const isValidPassword = (user, password) => {
     })
   })
 }
-exports.login = async (req, res) => {
+export const login = async (req: Request, res: Response): Promise<void> => {
   try {
     if (
       req.body.name === null ||
@@ -54,6 +58,7 @@ exports.login = async (req, res) => {
             errorCode: ERROR_CODES.USER_DOESNT_EXIST,
             message: `User with name "${req.body.name}" doesn't exist`,
           })
+          return
         }
         if ((await isValidPassword(user, req.body.password)) === false) {
           res.status(400)
@@ -62,22 +67,21 @@ exports.login = async (req, res) => {
             message: 'Invalid password',
           })
         }
-        const token = jwt.sign(user.toJSON(), SECRET, {
+        const token = jwt.sign(user.toObject(), SECRET, {
           expiresIn: TOKEN_EXPIRATION_TIME,
         })
-        let newUser = { ...user.toJSON() }
-        delete newUser.password
+        const { password: _password, ...newUser } = user.toObject()
         res.status(200)
         res.json({ token, user: newUser })
       })
-      .catch(err => {
+      .catch((err: unknown) => {
         res.status(500)
         res.json({
           errorCode: ERROR_CODES.INTERNAL_SERVER_ERROR,
-          message: err.message,
+          message: err instanceof Error ? err.message : String(err),
         })
       })
   } catch (err) {
-    logger.info(err)
+    console.error(err)
   }
 }
