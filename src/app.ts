@@ -51,13 +51,16 @@ const options = {
       title: 'Swagger',
       version: '1.0.0',
     },
-    host: 'localhost:8081',
+    host: `localhost:${port}`,
     basePath: '/api',
     produces: ['application/json', 'application/xml'],
     schemes: ['http'],
   },
   basedir: __dirname, //app absolute path
-  files: ['./routes/*.js'], //Path to the API handle folder
+  // The generator scans route files from disk at runtime, so the glob has to
+  // match whatever is actually on disk next to us: .ts under `npm run dev`
+  // (ts-node runs from src/), .js under `npm start` (compiled into dist/).
+  files: [`./routes/*.${__filename.endsWith('.ts') ? 'ts' : 'js'}`],
 }
 expressSwagger(options)
 

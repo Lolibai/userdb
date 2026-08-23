@@ -24,7 +24,8 @@ There is one model, `User` (`name` unique, `password` bcrypt hash, `status` bool
 
 - `strict: true`, `esModuleInterop: true`, `rootDir: src`, `outDir: dist`. `noUnusedLocals`/`noUnusedParameters` are deliberately off.
 - **`ts-node.files` must stay `true`.** ts-node compiles per-file and would otherwise ignore the ambient declarations in `src/types/`, so `npm run dev` fails with TS7016/TS7017 while `npm run build` succeeds.
-- **`removeComments` must stay `false`.** `express-swagger-generator` parses the *compiled* `dist/routes/*.js` at runtime; enabling it would silently empty the API docs.
+- **`removeComments` must stay `false`.** `express-swagger-generator` re-reads the route files from disk at runtime and takes the spec from their JSDoc; enabling it would silently empty the API docs.
+- The Swagger `files` glob in [src/app.ts](src/app.ts) switches extension on `__filename` — `./routes/*.ts` under `npm run dev` (ts-node runs from `src/`), `./routes/*.js` under `npm start` (from `dist/`). A hardcoded `*.js` yields "No operations defined in spec!" in dev. `doctrine-file` parses the `.ts` sources fine.
 - Shared types live in [src/types/auth.ts](src/types/auth.ts): `DecodedUser` (the JWT payload shape), `SocketData`, and the `AppServer`/`AppSocket` aliases that carry `SocketData` through the Socket.IO generics.
 - [src/types/global.d.ts](src/types/global.d.ts) declares `global.io` and augments `Express.Request` with `decodedJWT`.
 
