@@ -4,69 +4,69 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-- Dev (no build, auto-restart): `npm run dev` — `nodemon` + `ts-node`, configured in [nodemon.json](nodemon.json) (watches `src/` and `.env`, restarts on `.ts`/`.json` changes)
-- Build: `npm run build` (`tsc` → `dist/`), then `npm start` (`node dist/app.js`). Listens on `PORT` from the environment, default 8081
-- Typecheck only: `npm run typecheck` (`tsc --noEmit`) — must be clean, the project is on full `strict`
-- API docs: http://localhost:8081/api-docs (Swagger UI) and `/api-docs.json` (the raw OpenAPI 3 document) — generated at boot from the `@openapi` blocks in the route files
-- Tests: `npm test` (Jest + ts-jest, specs in [tests/](tests/)); `npm run test:coverage` enforces a 100% statements/branches/functions/lines threshold and fails the run below it
+- Dev (watch mode): `npm run dev` — `nest start --watch`, reads `.env.dev`
+- Build: `npm run build` (`nest build` → `dist/`), then `npm start` (`node dist/main.js`), reads `.env`
+- Typecheck: `npm run typecheck` (`tsc --noEmit`) — must be clean, the project is on full `strict`
+- Tests: `npm test`; `npm run test:coverage` enforces a **100% statements/branches/functions/lines** threshold and fails the run below it
+- Migrations: `npm run migration:generate src/database/migrations/<Name>`, `npm run migration:run`, `npm run migration:revert`
+- API docs: http://localhost:8081/api-docs (Swagger UI), `/api-docs.json` (raw OpenAPI 3)
 - No linter exists
-- Connection settings come from an env file (see [.env.example](.env.example)): `MONGO_URI` (default `mongodb://localhost/userdb`), `MONGO_DB` (passed as `dbName`), and `PORT`
-- **`npm run dev` reads `.env.dev`, everything else reads `.env`** — nodemon sets `NODE_ENV=development` and [src/config.ts](src/config.ts) picks the file from it. `ENV_FILE=<path>` overrides both. All env files are gitignored except `.env.example`
+
+## Environment
+
+Settings come from an env file (see [.env.example](.env.example)), loaded by `@nestjs/config`.
+
+- **`npm run dev` reads `.env.dev`, everything else reads `.env`** — `resolveEnvFile()` in [src/config/configuration.ts](src/config/configuration.ts) picks the file from `NODE_ENV`. `ENV_FILE=<path>` overrides both. Every env file is gitignored except `.env.example`.
+- `DATABASE_URL` and `JWT_SECRET` are **required** — `configuration()` throws at startup naming the missing key rather than booting half-configured.
+- **Two database roles.** `DATABASE_URL` is the runtime role (DML only). `DATABASE_URL_MIGRATIONS` is the owner role (DDL) and is used *only* by the migration CLI through [src/database/data-source.ts](src/database/data-source.ts). `synchronize` is `false` everywhere; schema changes go through migrations.
 
 ## Architecture
 
-Express + Mongoose REST API with a Socket.IO layer for user online/offline presence. TypeScript compiled to CommonJS; sources in `src/`, output in `dist/` (gitignored).
+NestJS 11 + TypeORM + PostgreSQL. Sources in `src/`, build output in `dist/` (gitignored).
 
-[src/server.ts](src/server.ts) is the entry point (`main`, `npm start`, nodemon): it connects Mongo, creates the Socket.IO server and listens. [src/app.ts](src/app.ts) exports `createApp()`, which builds the Express app with no side effects — that split is what makes the app testable with supertest.
+[src/main.ts](src/main.ts) exports `bootstrap()` and only calls it under `require.main === module`, so it is importable by tests. It sets the global `api` prefix — with `api-docs` and `api-docs.json` excluded, or the docs URLs would move.
 
-Request path: `src/app.ts` → `src/routes/*.routes.ts` → `src/controllers/*.controller.ts` → `src/models/user.model.ts`. `src/services/` holds cross-cutting auth and socket logic. `src/types/` holds shared types and the global augmentations. Both routers are mounted under `/api`.
+Three feature modules:
 
-There is one model, `User` (`name` unique, `password` bcrypt hash, `status` boolean = online flag). [src/models/user.model.ts](src/models/user.model.ts) exports the `IUser` field interface and the `UserDocument` (`HydratedDocument<IUser>`) alias alongside the default model export.
+- **`users/`** — `User` entity, `UsersService` (all repository access), `UsersController`, and the DTOs. Every response goes through `UserDto.from()`.
+- **`auth/`** — `AuthService` (login, token verification), `JwtStrategy`, `JwtAuthGuard`, `AuthController`.
+- **`presence/`** — `PresenceGateway`, the Socket.IO layer.
 
-### TypeScript setup
+### Circular dependencies
 
-- `strict: true`, `esModuleInterop: true`, `rootDir: src`, `outDir: dist`. `noUnusedLocals`/`noUnusedParameters` are deliberately off.
-- **`ts-node.files` must stay `true`.** ts-node compiles per-file and would otherwise ignore the ambient declarations in `src/types/`, so `npm run dev` fails with TS7016/TS7017 while `npm run build` succeeds.
-- **`removeComments` must stay `false`.** `swagger-jsdoc` re-reads the route files from disk at runtime and takes the spec from their `@openapi` comments; enabling it would silently empty the API docs.
-- Shared types live in [src/types/auth.ts](src/types/auth.ts): `DecodedUser` (the JWT payload shape), `SocketData`, and the `AppServer`/`AppSocket` aliases that carry `SocketData` through the Socket.IO generics.
-- [src/types/global.d.ts](src/types/global.d.ts) declares `global.io` and augments `Express.Request` with `decodedJWT`.
-
-### API docs
-
-[src/swagger.ts](src/swagger.ts) holds the whole OpenAPI 3.0.3 definition — shared schemas, reusable error responses, tags, and the security scheme. Route files carry only their own path-level `@openapi` block and `$ref` into those components.
-
-- The security scheme is **`apiKey` in the `Authorization` header, not `http`/`bearer`** — `protectRoute` reads the header verbatim, so a bearer scheme would make the UI send an unusable `Bearer <token>` value. `security: []` on an operation marks it public (only `POST /user` and `POST /login`).
-- `routeGlob` in [src/swagger.ts](src/swagger.ts) switches extension on `__filename` — `routes/*.ts` under `npm run dev` (ts-node runs from `src/`), `routes/*.js` under `npm start` (from `dist/`). A hardcoded `*.js` yields an empty spec in dev.
-- **The glob must be forward-slashed.** `routeGlobPath` normalises it, because the underlying `glob` treats a Windows backslash as an escape and silently matches nothing.
-- [tests/swagger.test.ts](tests/swagger.test.ts) asserts every operation has a summary, a tag, a 200 and (when guarded) a 401, and that every `$ref` resolves — so a new endpoint with a missing or broken doc block fails the suite.
+`UsersModule → PresenceModule → AuthModule → UsersModule` is a genuine cycle: the controller announces new users over the socket, and the gateway writes presence back through `UsersService`. Every edge in that cycle uses `forwardRef()`, at the module *and* the injection site (`@Inject(forwardRef(() => X))`). **Dropping any one of them makes Nest fail at startup** with "the module at index [0] is undefined" — it is not a warning. `users.module.spec.ts` and `presence.module.spec.ts` assert the forwardRefs resolve.
 
 ### Auth
 
-JWT (`jsonwebtoken`) with a **hardcoded SECRET string duplicated verbatim in three files**: [src/controllers/auth.controller.ts](src/controllers/auth.controller.ts), [src/services/auth.service.ts](src/services/auth.service.ts), [src/services/token.service.ts](src/services/token.service.ts). Change one and you must change all three.
+- `JwtAuthGuard` is registered globally via `APP_GUARD`, so **every route requires a token unless marked `@Public()`**. Only `POST /api/users` (registration) and `POST /api/auth/login` are public.
+- The header is standard: `Authorization: Bearer <token>`.
+- The JWT payload is minimal — `{ sub, name }`. It deliberately does **not** carry the user row.
+- `JwtStrategy.validate` re-reads the user on every request, so a token for a deleted account stops working immediately. `findById` throws `NotFoundException`; the strategy converts that to `UnauthorizedException` so a 404 never escapes the auth layer.
+- Login answers the same message for an unknown name and a wrong password — distinguishing them would leak which names exist.
 
-- HTTP: `protectRoute` middleware from [src/services/auth.service.ts](src/services/auth.service.ts) guards every route except `POST /api/user` (registration) and `POST /api/login`. The token is read from the raw `Authorization` header — **no `Bearer ` prefix**.
-- Sockets: `chackSocketForToken` in [src/services/token.service.ts](src/services/token.service.ts) reads the token from `socket.handshake.query.token`, used as Socket.IO middleware. It rejects the handshake via `next(new Error(...))` on every failure path, so a connected socket always has a verified `socket.data.decodedJWT` — the socket listeners rely on that.
-- `jwt.verify` is called synchronously (it is not a promise) and its result is cast to `DecodedUser`.
-- The whole user document (including the password hash) is signed into the JWT payload in `auth.controller.login`.
+### Data access
+
+- `User.password` is `select: false`, so it stays out of every query that does not ask for it. `findByNameWithPassword` is the one place that selects it.
+- **`repository.delete({})` throws** — TypeORM rejects empty criteria. `removeAll` uses a query builder instead.
+- Unique-violation errors (Postgres `23505`) are translated to `ConflictException` in `UsersService`; anything else is rethrown untouched.
+- `QueryUsersDto.orderBy` is restricted to an allow-list (`SORTABLE_COLUMNS`). It reaches an `ORDER BY`, so an unchecked value would be a client-controlled column name.
+
+### Validation
+
+A global `ValidationPipe` runs with `whitelist`, `forbidNonWhitelisted` and `transform`. Unknown body properties are a 400, not silently dropped. Query strings are coerced by `@Type(() => Number)` in the DTOs.
 
 ### Socket.IO presence
 
-`src/app.ts` creates the `io` instance (Socket.IO 4), assigns it to `global.io`, and passes it to `onconnect` in [src/services/sockets/websocket.service.ts](src/services/sockets/websocket.service.ts). Controllers reach the socket layer through `global.io` (e.g. `createUser` emits `new user`). CORS origin is pinned to `http://localhost:3000` (the expected frontend).
+`PresenceGateway` authenticates in **`afterInit` via `server.use()` middleware, not in `handleConnection`** — `handleConnection` fires after the handshake completes, so a bad client would briefly count as connected. Rejecting in middleware produces a proper `connect_error`. Anything past that point has a verified `socket.data`.
 
-Events emitted to clients: `new user` (from `createUser`), `status change` (JSON string, on socket connect/disconnect — flips `User.status` in Mongo).
+- Token comes from `auth.token` or `?token=` on the handshake.
+- Events: `status change` (`{ id, name, status }`) on connect/disconnect, `new user` (a `UserDto`) on registration.
+- Both handlers swallow and log failures — a disconnect must never take the process down.
 
 ### Tests
 
-- Jest + ts-jest, specs in [tests/](tests/), type-checked through `tsconfig.test.json` (which resets `rootDir` to `.`; `npm run typecheck` runs both projects).
-- The `User` model is `jest.mock`ed everywhere — no database is involved, and rejected queries are how the `catch` branches get exercised.
-- [tests/setup.ts](tests/setup.ts) points `ENV_FILE` at a file that does not exist, so tests never load real credentials.
-- **The 100% threshold is enforced, so new code needs new tests or `npm run test:coverage` fails.** Ambient `.d.ts` files are excluded; `src/types/auth.ts` is type-only and elided at compile time, so it never appears in the report.
-
-### Conventions in this codebase
-
-- Error responses use a shared `ERROR_CODES` map that is **copy-pasted** into `auth.controller.ts` and `auth.service.ts` rather than shared.
-- All Mongoose access is `async`/`await` (Mongoose 8 removed callback APIs). Query failures are handled by a `try`/`catch` around the `await` that writes the same error response the old `if (err)` branch did.
-- Responses are mostly written as separate `res.status(...)` then `res.json(...)` calls.
-- **Every branch that writes an error response must `return`.** Express does not stop the handler for you, and a second `res.json()` throws `ERR_HTTP_HEADERS_SENT` from an async context, which Node 18+ turns into a process exit. The same applies to `protectRoute`: respond *and* return, never fall through to `next()`.
-- `GET /api/users` expects `orderBy`, `order`, `page`, `perPage` query params and returns `{ total, users }`; `page` is 1-based. `req.query` values are `string | string[] | ParsedQs`, so they are coerced through locals at the top of `getAllUsers`.
-- New endpoints must carry the `@route`/`@group`/`@param` JSDoc block in the route file or they will not appear in Swagger.
+- Jest + ts-jest, specs colocated as `src/**/*.spec.ts`, `rootDir` is `src`.
+- Repositories are mocked with `getRepositoryToken(User)`; no database is involved.
+- [test/jest.setup.ts](test/jest.setup.ts) points `ENV_FILE` at a file that does not exist, so tests never load real credentials.
+- **The 100% threshold is enforced, so new code needs new tests.** Only `src/database/migrations/**` is excluded — migrations are DDL against a real database.
+- Lazy arrows inside decorators (`forwardRef(() => X)`, `@Type(() => Number)`) count toward function coverage and need a test that actually invokes them.

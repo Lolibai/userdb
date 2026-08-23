@@ -1,16 +1,29 @@
+# userdb
+
+User directory REST API — NestJS, TypeORM and PostgreSQL, with a Socket.IO
+presence layer.
+
 ## Run
 
-Dev: `npm run dev` (reads `.env.dev`)
+```bash
+npm ci
+cp .env.example .env.dev        # then fill in DATABASE_URL and JWT_SECRET
+npm run migration:run           # creates the users table
+npm run dev                     # reads .env.dev
+```
 
-Build and run: `npm run build && npm start` (reads `.env`)
+Production build: `npm run build && npm start` (reads `.env`).
 
-Tests: `npm test` — `npm run test:coverage` enforces 100% coverage.
+## Test
 
-Requires a MongoDB reachable at `MONGO_URI` (see [.env.example](.env.example)).
+```bash
+npm test                        # unit tests
+npm run test:coverage           # enforces 100% coverage
+```
 
 ## API docs
 
-Swagger UI: http://localhost:8081/api-docs — OpenAPI 3 document at `/api-docs.json`.
+Swagger UI at http://localhost:8081/api-docs, raw OpenAPI 3 at `/api-docs.json`.
 
-Authenticate with the token from `POST /api/login`, pasted into the **Authorize**
-box verbatim — the `Authorization` header takes no `Bearer ` prefix.
+Log in through `POST /api/auth/login`, then paste the token into **Authorize**.
+Requests carry it as `Authorization: Bearer <token>`.
