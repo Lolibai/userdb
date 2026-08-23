@@ -8,13 +8,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Build: `npm run build` (`tsc` → `dist/`), then `npm start` (`node dist/app.js`). Listens on `PORT` from the environment, default 8081
 - Typecheck only: `npm run typecheck` (`tsc --noEmit`) — must be clean, the project is on full `strict`
 - Swagger UI: http://localhost:8081/api-docs — generated at boot from JSDoc comments in the route files
-- No test runner or linter exists (`npm test` is the npm placeholder that exits 1)
-- Connection settings come from `.env` (see [.env.example](.env.example)): `MONGO_URI` (default `mongodb://localhost/userdb`), `MONGO_DB` (passed as `dbName`), and `PORT`. [src/config.ts](src/config.ts) loads them via `dotenv`
+- Tests: `npm test` (Jest + ts-jest, specs in [tests/](tests/)); `npm run test:coverage` enforces a 100% statements/branches/functions/lines threshold and fails the run below it
+- No linter exists
+- Connection settings come from an env file (see [.env.example](.env.example)): `MONGO_URI` (default `mongodb://localhost/userdb`), `MONGO_DB` (passed as `dbName`), and `PORT`
+- **`npm run dev` reads `.env.dev`, everything else reads `.env`** — nodemon sets `NODE_ENV=development` and [src/config.ts](src/config.ts) picks the file from it. `ENV_FILE=<path>` overrides both. All env files are gitignored except `.env.example`
 - Boot logs a `DEP0169 url.parse()` deprecation warning from `express-swagger-generator` → `json-schema-ref-parser`. Cosmetic, third-party, startup-only
 
 ## Architecture
 
 Express + Mongoose REST API with a Socket.IO layer for user online/offline presence. TypeScript compiled to CommonJS; sources in `src/`, output in `dist/` (gitignored).
+
+[src/server.ts](src/server.ts) is the entry point (`main`, `npm start`, nodemon): it connects Mongo, creates the Socket.IO server and listens. [src/app.ts](src/app.ts) exports `createApp()`, which builds the Express app with no side effects — that split is what makes the app testable with supertest.
 
 Request path: `src/app.ts` → `src/routes/*.routes.ts` → `src/controllers/*.controller.ts` → `src/models/user.model.ts`. `src/services/` holds cross-cutting auth and socket logic. `src/types/` holds shared types and the hand-written `.d.ts` shims for `express-swagger-generator` and `express-swaggerize-ui` (neither publishes types). Both routers are mounted under `/api`.
 
@@ -43,6 +47,13 @@ JWT (`jsonwebtoken`) with a **hardcoded SECRET string duplicated verbatim in thr
 `src/app.ts` creates the `io` instance (Socket.IO 4), assigns it to `global.io`, and passes it to `onconnect` in [src/services/sockets/websocket.service.ts](src/services/sockets/websocket.service.ts). Controllers reach the socket layer through `global.io` (e.g. `createUser` emits `new user`). CORS origin is pinned to `http://localhost:3000` (the expected frontend).
 
 Events emitted to clients: `new user` (from `createUser`), `status change` (JSON string, on socket connect/disconnect — flips `User.status` in Mongo).
+
+### Tests
+
+- Jest + ts-jest, specs in [tests/](tests/), type-checked through `tsconfig.test.json` (which resets `rootDir` to `.`; `npm run typecheck` runs both projects).
+- The `User` model is `jest.mock`ed everywhere — no database is involved, and rejected queries are how the `catch` branches get exercised.
+- [tests/setup.ts](tests/setup.ts) points `ENV_FILE` at a file that does not exist, so tests never load real credentials.
+- **The 100% threshold is enforced, so new code needs new tests or `npm run test:coverage` fails.** Ambient `.d.ts` files are excluded; `src/types/auth.ts` is type-only and elided at compile time, so it never appears in the report.
 
 ### Conventions in this codebase
 

@@ -27,10 +27,15 @@ export const protectRoute = async (
         // jwt.verify is synchronous when no callback is supplied.
         const verified = jwt.verify(token, SECRET) as DecodedUser | null
         if (verified === null) {
-          return Promise.reject({
+          // A returned rejected promise escapes this function's own catch, and
+          // Express never awaits middleware — that would be an unhandled
+          // rejection. Answer the request instead.
+          res.status(400)
+          res.json({
             errorCode: ERROR_CODES.EXPIRED_TOKEN_ERROR,
             message: 'Invalid token',
           })
+          return
         }
         decodedJWT = verified
         const user = await User.find({ _id: decodedJWT._id })

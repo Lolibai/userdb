@@ -1,0 +1,8 @@
+{
+  // Run Jest directly. The extension's default (`npm run jest`) needs a "jest"
+  // script, and npm would still swallow --listTests/--watchAll as its own
+  // config instead of forwarding them.
+  "jest.jestCommandLine": "npx jest",
+  "jest.rootPath": ".",
+  "jest.runMode": "on-demand"
+}

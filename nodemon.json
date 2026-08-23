@@ -1,6 +1,16 @@
 {
-  "watch": ["src", ".env"],
+  "watch": [
+    "src",
+    ".env",
+    ".env.dev"
+  ],
   "ext": "ts,json",
-  "ignore": ["dist", "node_modules"],
-  "exec": "ts-node src/app.ts"
+  "ignore": [
+    "dist",
+    "node_modules"
+  ],
+  "exec": "ts-node src/server.ts",
+  "env": {
+    "NODE_ENV": "development"
+  }
 }
