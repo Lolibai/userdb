@@ -1,16 +1,42 @@
+# userdb
+
+User directory REST API — ASP.NET Core, MongoDB and SignalR.
+
 ## Run
 
-Dev: `npm run dev` (reads `.env.dev`)
+```bash
+cp .env.example .env.dev        # fill in MONGO_URI and JWT_SECRET
+dotnet run --project src/UserDb.Api
+```
 
-Build and run: `npm run build && npm start` (reads `.env`)
+For a production-style run: `ASPNETCORE_ENVIRONMENT=Production dotnet run --project src/UserDb.Api`
+(reads `.env` instead of `.env.dev`).
 
-Tests: `npm test` — `npm run test:coverage` enforces 100% coverage.
+## Test
 
-Requires a MongoDB reachable at `MONGO_URI` (see [.env.example](.env.example)).
+```bash
+dotnet test                     # enforces 100% line, branch and method coverage
+```
+
+The repository tests run against the Mongo in `MONGO_URI`, in a throwaway
+collection that is dropped afterwards. They skip themselves when it is unset.
 
 ## API docs
 
-Swagger UI: http://localhost:8081/api-docs — OpenAPI 3 document at `/api-docs.json`.
+Swagger UI at http://localhost:8081/api-docs, the OpenAPI document at
+`/api-docs/v1.json`.
 
-Authenticate with the token from `POST /api/login`, pasted into the **Authorize**
-box verbatim — the `Authorization` header takes no `Bearer ` prefix.
+Log in via `POST /api/auth/login`, then paste the token into **Authorize**.
+Requests carry it as `Authorization: Bearer <token>`.
+
+## Layout
+
+| Project | Contains |
+|---|---|
+| `src/UserDb.Domain` | Entities, ports (`IUserRepository`, `IPasswordHasher`, `ITokenService`, `IPresenceNotifier`), services, domain exceptions |
+| `src/UserDb.Infrastructure` | Mongo repository and document mapping, bcrypt hasher, JWT token service |
+| `src/UserDb.Api` | Controllers, request/response contracts, SignalR hub, composition root |
+| `tests/UserDb.Tests` | xUnit suite |
+
+Dependencies point inwards: `Api → Infrastructure → Domain`. The domain
+references no framework packages.
