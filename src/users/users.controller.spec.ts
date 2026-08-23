@@ -2,7 +2,7 @@ import { Test } from '@nestjs/testing'
 import { UsersController } from './users.controller'
 import { UsersService } from './users.service'
 import { PresenceGateway } from '../presence/presence.gateway'
-import { User } from './user.entity'
+import { User } from './user.model'
 import { UserDto } from './dto/user-response.dto'
 
 const aUser = (overrides: Partial<User> = {}): User =>

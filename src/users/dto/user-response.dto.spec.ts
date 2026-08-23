@@ -1,4 +1,4 @@
-import { User } from '../user.entity'
+import { User } from '../user.model'
 import { UserDto } from './user-response.dto'
 
 describe('UserDto.from', () => {

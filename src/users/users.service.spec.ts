@@ -1,67 +1,63 @@
 import { Test } from '@nestjs/testing'
-import { getRepositoryToken } from '@nestjs/typeorm'
 import { ConflictException, NotFoundException } from '@nestjs/common'
-import { Repository } from 'typeorm'
+import { Prisma } from '@prisma/client'
 import * as bcrypt from 'bcrypt'
-import { User } from './user.entity'
+import { PrismaService } from '../prisma/prisma.service'
+import { User } from './user.model'
 import { BCRYPT_ROUNDS, UsersService } from './users.service'
 
 jest.mock('bcrypt')
 
 const bcryptMock = bcrypt as jest.Mocked<typeof bcrypt>
 
-const aUser = (overrides: Partial<User> = {}): User =>
-  ({
-    id: '11111111-1111-4111-8111-111111111111',
-    name: 'ada',
-    password: 'hashed',
-    status: false,
-    createdAt: new Date('2026-01-01'),
-    updatedAt: new Date('2026-01-01'),
-    ...overrides,
-  }) as User
-
-/** Postgres unique-violation shape. */
-const uniqueViolation = Object.assign(new Error('duplicate key'), {
-  code: '23505',
+const aUser = (overrides: Partial<User> = {}): User => ({
+  id: '11111111-1111-4111-8111-111111111111',
+  name: 'ada',
+  status: false,
+  createdAt: new Date('2026-01-01'),
+  updatedAt: new Date('2026-01-01'),
+  ...overrides,
 })
+
+/** Prisma's known-request-error shape, as the driver would raise it. */
+const prismaError = (code: string) =>
+  new Prisma.PrismaClientKnownRequestError('failed', {
+    code,
+    clientVersion: '6.12.0',
+  })
 
 describe('UsersService', () => {
   let service: UsersService
-  let repo: jest.Mocked<Repository<User>>
-  let deleteBuilder: { delete: jest.Mock; execute: jest.Mock }
+  let prisma: { user: Record<string, jest.Mock>; $transaction: jest.Mock }
 
   beforeEach(async () => {
-    deleteBuilder = {
-      delete: jest.fn().mockReturnThis(),
-      execute: jest.fn().mockResolvedValue({ affected: 3 }),
+    prisma = {
+      user: {
+        count: jest.fn(),
+        findMany: jest.fn(),
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+        delete: jest.fn(),
+        deleteMany: jest.fn(),
+      },
+      // The real client resolves the array of queries it is handed.
+      $transaction: jest.fn(queries => Promise.all(queries)),
     }
+
     const module = await Test.createTestingModule({
-      providers: [
-        UsersService,
-        {
-          provide: getRepositoryToken(User),
-          useValue: {
-            findAndCount: jest.fn(),
-            findOne: jest.fn(),
-            create: jest.fn(),
-            save: jest.fn(),
-            delete: jest.fn(),
-            update: jest.fn(),
-            createQueryBuilder: jest.fn(() => deleteBuilder),
-          },
-        },
-      ],
+      providers: [UsersService, { provide: PrismaService, useValue: prisma }],
     }).compile()
 
     service = module.get(UsersService)
-    repo = module.get(getRepositoryToken(User))
   })
 
   describe('findPage', () => {
-    it('translates the query into order, skip and take', async () => {
+    it('counts and pages in a single transaction', async () => {
       const users = [aUser()]
-      repo.findAndCount.mockResolvedValue([users, 42])
+      prisma.user.count.mockResolvedValue(42)
+      prisma.user.findMany.mockResolvedValue(users)
 
       const result = await service.findPage({
         orderBy: 'name',
@@ -70,16 +66,18 @@ describe('UsersService', () => {
         perPage: 10,
       })
 
-      expect(repo.findAndCount).toHaveBeenCalledWith({
-        order: { name: 'ASC' },
+      expect(prisma.$transaction).toHaveBeenCalled()
+      expect(prisma.user.findMany).toHaveBeenCalledWith({
+        orderBy: { name: 'asc' },
         skip: 20, // (3 - 1) * 10
         take: 10,
       })
       expect(result).toEqual({ total: 42, users })
     })
 
-    it('maps desc onto DESC', async () => {
-      repo.findAndCount.mockResolvedValue([[], 0])
+    it('passes the sort direction through', async () => {
+      prisma.user.count.mockResolvedValue(0)
+      prisma.user.findMany.mockResolvedValue([])
 
       await service.findPage({
         orderBy: 'createdAt',
@@ -88,8 +86,8 @@ describe('UsersService', () => {
         perPage: 5,
       })
 
-      expect(repo.findAndCount).toHaveBeenCalledWith(
-        expect.objectContaining({ order: { createdAt: 'DESC' }, skip: 0 }),
+      expect(prisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ orderBy: { createdAt: 'desc' }, skip: 0 }),
       )
     })
   })
@@ -97,14 +95,16 @@ describe('UsersService', () => {
   describe('findById', () => {
     it('returns the user', async () => {
       const user = aUser()
-      repo.findOne.mockResolvedValue(user)
+      prisma.user.findUnique.mockResolvedValue(user)
 
       await expect(service.findById(user.id)).resolves.toBe(user)
-      expect(repo.findOne).toHaveBeenCalledWith({ where: { id: user.id } })
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: user.id },
+      })
     })
 
     it('throws NotFound when there is no such id', async () => {
-      repo.findOne.mockResolvedValue(null)
+      prisma.user.findUnique.mockResolvedValue(null)
 
       await expect(service.findById('missing')).rejects.toBeInstanceOf(
         NotFoundException,
@@ -113,41 +113,39 @@ describe('UsersService', () => {
   })
 
   describe('findByNameWithPassword', () => {
-    it('explicitly selects the hash, which is select:false on the entity', async () => {
-      const user = aUser()
-      repo.findOne.mockResolvedValue(user)
+    it('opts back into the hash that PrismaService omits globally', async () => {
+      const withHash = { ...aUser(), password: '$2b$10$hash' }
+      prisma.user.findUnique.mockResolvedValue(withHash)
 
-      await expect(service.findByNameWithPassword('ada')).resolves.toBe(user)
-      expect(repo.findOne).toHaveBeenCalledWith({
+      await expect(service.findByNameWithPassword('ada')).resolves.toBe(
+        withHash,
+      )
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { name: 'ada' },
-        select: { id: true, name: true, status: true, password: true },
+        omit: { password: false },
       })
     })
   })
 
   describe('create', () => {
-    it('hashes the password before saving', async () => {
+    it('hashes the password before writing', async () => {
       ;(bcryptMock.hash as jest.Mock).mockResolvedValue('hashed')
       const user = aUser()
-      repo.create.mockReturnValue(user)
-      repo.save.mockResolvedValue(user)
+      prisma.user.create.mockResolvedValue(user)
 
       await expect(
         service.create({ name: 'ada', password: 'plain' }),
       ).resolves.toBe(user)
 
       expect(bcryptMock.hash).toHaveBeenCalledWith('plain', BCRYPT_ROUNDS)
-      expect(repo.create).toHaveBeenCalledWith({
-        name: 'ada',
-        password: 'hashed',
-        status: false,
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: { name: 'ada', password: 'hashed' },
       })
     })
 
-    it('turns a unique violation into 409', async () => {
+    it('turns P2002 into 409', async () => {
       ;(bcryptMock.hash as jest.Mock).mockResolvedValue('hashed')
-      repo.create.mockReturnValue(aUser())
-      repo.save.mockRejectedValue(uniqueViolation)
+      prisma.user.create.mockRejectedValue(prismaError('P2002'))
 
       await expect(
         service.create({ name: 'ada', password: 'plain' }),
@@ -157,8 +155,7 @@ describe('UsersService', () => {
     it('rethrows any other database error', async () => {
       ;(bcryptMock.hash as jest.Mock).mockResolvedValue('hashed')
       const boom = new Error('connection lost')
-      repo.create.mockReturnValue(aUser())
-      repo.save.mockRejectedValue(boom)
+      prisma.user.create.mockRejectedValue(boom)
 
       await expect(
         service.create({ name: 'ada', password: 'plain' }),
@@ -167,80 +164,88 @@ describe('UsersService', () => {
   })
 
   describe('update', () => {
-    it('applies the changes to the loaded user', async () => {
-      const user = aUser()
-      repo.findOne.mockResolvedValue(user)
-      repo.save.mockImplementation(u => Promise.resolve(u as User))
+    it('applies the changes', async () => {
+      const updated = aUser({ name: 'renamed' })
+      prisma.user.update.mockResolvedValue(updated)
 
-      const result = await service.update({ id: user.id, name: 'renamed' })
-
-      expect(result.name).toBe('renamed')
+      await expect(
+        service.update({ id: updated.id, name: 'renamed' }),
+      ).resolves.toBe(updated)
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: updated.id },
+        data: { name: 'renamed' },
+      })
     })
 
-    it('propagates NotFound for an unknown id', async () => {
-      repo.findOne.mockResolvedValue(null)
+    it('turns P2025 into 404', async () => {
+      prisma.user.update.mockRejectedValue(prismaError('P2025'))
 
       await expect(
         service.update({ id: 'missing', name: 'x' }),
       ).rejects.toBeInstanceOf(NotFoundException)
     })
 
-    it('turns a unique violation into 409', async () => {
-      repo.findOne.mockResolvedValue(aUser())
-      repo.save.mockRejectedValue(uniqueViolation)
+    it('turns P2002 into 409', async () => {
+      prisma.user.update.mockRejectedValue(prismaError('P2002'))
 
       await expect(
-        service.update({ id: 'x', name: 'taken' }),
+        service.update({ id: 'abc', name: 'taken' }),
       ).rejects.toBeInstanceOf(ConflictException)
     })
 
     it('rethrows any other database error', async () => {
       const boom = new Error('connection lost')
-      repo.findOne.mockResolvedValue(aUser())
-      repo.save.mockRejectedValue(boom)
+      prisma.user.update.mockRejectedValue(boom)
 
-      await expect(service.update({ id: 'x', name: 'y' })).rejects.toBe(boom)
+      await expect(service.update({ id: 'a', name: 'b' })).rejects.toBe(boom)
     })
   })
 
   describe('remove', () => {
     it('deletes the row', async () => {
-      repo.delete.mockResolvedValue({ affected: 1, raw: [] })
+      prisma.user.delete.mockResolvedValue(aUser())
 
       await expect(service.remove('abc')).resolves.toBeUndefined()
-      expect(repo.delete).toHaveBeenCalledWith({ id: 'abc' })
+      expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: 'abc' } })
     })
 
-    it('throws NotFound when nothing matched', async () => {
-      repo.delete.mockResolvedValue({ affected: 0, raw: [] })
+    it('turns P2025 into 404', async () => {
+      prisma.user.delete.mockRejectedValue(prismaError('P2025'))
 
       await expect(service.remove('abc')).rejects.toBeInstanceOf(
         NotFoundException,
       )
     })
+
+    it('rethrows any other database error', async () => {
+      const boom = new Error('connection lost')
+      prisma.user.delete.mockRejectedValue(boom)
+
+      await expect(service.remove('abc')).rejects.toBe(boom)
+    })
   })
 
   describe('removeAll', () => {
-    it('uses the query builder, since delete({}) is rejected outright', async () => {
+    it('reports how many rows went', async () => {
+      prisma.user.deleteMany.mockResolvedValue({ count: 3 })
+
       await expect(service.removeAll()).resolves.toBe(3)
-      expect(repo.createQueryBuilder).toHaveBeenCalled()
-      expect(deleteBuilder.delete).toHaveBeenCalled()
-    })
-
-    it('reports zero when the driver omits the count', async () => {
-      deleteBuilder.execute.mockResolvedValue({ affected: null })
-
-      await expect(service.removeAll()).resolves.toBe(0)
+      expect(prisma.user.deleteMany).toHaveBeenCalledWith()
     })
   })
 
   describe('setStatus', () => {
-    it('flips the presence flag', async () => {
-      repo.update.mockResolvedValue({ affected: 1, raw: [], generatedMaps: [] })
+    it('flips the presence flag without failing on a deleted user', async () => {
+      prisma.user.updateMany.mockResolvedValue({ count: 1 })
 
       await service.setStatus('abc', true)
 
-      expect(repo.update).toHaveBeenCalledWith({ id: 'abc' }, { status: true })
+      // updateMany, not update: a socket closing after the account was deleted
+      // must not throw P2025 inside the disconnect handler.
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: { id: 'abc' },
+        data: { status: true },
+      })
     })
   })
 })

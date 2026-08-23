@@ -4,20 +4,19 @@ import { UnauthorizedException } from '@nestjs/common'
 import * as bcrypt from 'bcrypt'
 import { AuthService } from './auth.service'
 import { UsersService } from '../users/users.service'
-import { User } from '../users/user.entity'
+import { UserWithPassword } from '../users/user.model'
 
 jest.mock('bcrypt')
 const bcryptMock = bcrypt as jest.Mocked<typeof bcrypt>
 
-const aUser = (): User =>
-  ({
-    id: '11111111-1111-4111-8111-111111111111',
-    name: 'ada',
-    password: '$2b$10$hash',
-    status: false,
-    createdAt: new Date('2026-01-01'),
-    updatedAt: new Date('2026-01-01'),
-  }) as User
+const aUser = (): UserWithPassword => ({
+  id: '11111111-1111-4111-8111-111111111111',
+  name: 'ada',
+  password: '$2b$10$hash',
+  status: false,
+  createdAt: new Date('2026-01-01'),
+  updatedAt: new Date('2026-01-01'),
+})
 
 describe('AuthService', () => {
   let service: AuthService
