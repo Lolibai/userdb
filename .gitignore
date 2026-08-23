@@ -1,9 +1,14 @@
-node_modules/
-package-lock.json
-yarn.lock
-dist/
+# Build output
+bin/
+obj/
 coverage/
-*.tsbuildinfo
+*.user
+
+# Environment files
 .env
 .env.*
 !.env.example
+
+# Stray Node tooling used for manual client testing
+node_modules/
+package-lock.json

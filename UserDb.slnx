@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/UserDb.Api/UserDb.Api.csproj" />
+    <Project Path="src/UserDb.Domain/UserDb.Domain.csproj" />
+    <Project Path="src/UserDb.Infrastructure/UserDb.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/UserDb.Tests/UserDb.Tests.csproj" />
+  </Folder>
+</Solution>
