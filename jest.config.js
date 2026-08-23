@@ -1,23 +1,21 @@
 /** @type {import('jest').Config} */
 module.exports = {
-  preset: 'ts-jest',
+  rootDir: 'src',
   testEnvironment: 'node',
-  roots: ['<rootDir>/tests'],
-  setupFiles: ['<rootDir>/tests/setup.ts'],
+  testRegex: '.*\.spec\.ts$',
+  transform: { '^.+\.ts$': ['ts-jest', { tsconfig: '<rootDir>/../tsconfig.json' }] },
+  setupFiles: ['<rootDir>/../test/jest.setup.ts'],
   clearMocks: true,
   restoreMocks: true,
-  collectCoverageFrom: ['src/**/*.ts', '!src/**/*.d.ts'],
-  coverageDirectory: 'coverage',
+  collectCoverageFrom: [
+    '**/*.ts',
+    '!**/*.spec.ts',
+    // Migrations are DDL executed against a real database, not unit-testable.
+    '!database/migrations/**',
+  ],
+  coverageDirectory: '../coverage',
   coverageReporters: ['text', 'lcov'],
   coverageThreshold: {
-    global: {
-      statements: 100,
-      branches: 100,
-      functions: 100,
-      lines: 100,
-    },
-  },
-  transform: {
-    '^.+\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.test.json' }],
+    global: { statements: 100, branches: 100, functions: 100, lines: 100 },
   },
 }
