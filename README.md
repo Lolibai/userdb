@@ -1,9 +1,16 @@
 ## Run
 
-Dev: `npm run dev`
+Dev: `npm run dev` (reads `.env.dev`)
 
-Build and run: `npm run build && npm start`
+Build and run: `npm run build && npm start` (reads `.env`)
 
-Requires a local MongoDB at `mongodb://localhost/userdb`.
+Tests: `npm test` — `npm run test:coverage` enforces 100% coverage.
 
-API DOCS http://localhost:8081/api-docs
+Requires a MongoDB reachable at `MONGO_URI` (see [.env.example](.env.example)).
+
+## API docs
+
+Swagger UI: http://localhost:8081/api-docs — OpenAPI 3 document at `/api-docs.json`.
+
+Authenticate with the token from `POST /api/login`, pasted into the **Authorize**
+box verbatim — the `Authorization` header takes no `Bearer ` prefix.

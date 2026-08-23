@@ -6,19 +6,10 @@ import express, {
 } from 'express'
 import bodyParser from 'body-parser'
 import cors from 'cors'
-import expressSwaggerGenerator from 'express-swagger-generator'
-import swaggerUi from 'express-swaggerize-ui'
-import { port } from './config'
+import swaggerUi from 'swagger-ui-express'
 import userRouter from './routes/user.routes'
 import authRouter from './routes/auth.routes'
-
-/**
- * `express-swagger-generator` re-reads the route files from disk at runtime, so
- * the glob has to match what is actually on disk next to `app`: `.ts` under
- * `npm run dev` (ts-node runs from `src/`), `.js` under `npm start` (`dist/`).
- */
-export const routeGlob = (filename: string): string =>
-  `./routes/*.${filename.endsWith('.ts') ? 'ts' : 'js'}`
+import { buildSpec } from './swagger'
 
 export const corsHeaders = (
   req: Request,
@@ -37,7 +28,6 @@ export const corsHeaders = (
 /** Builds the Express app. Side-effect free: no DB connection, no listener. */
 export const createApp = (): Express => {
   const app = express()
-  const expressSwagger = expressSwaggerGenerator(app)
 
   app.use(cors())
   app.use(bodyParser.json())
@@ -52,23 +42,24 @@ export const createApp = (): Express => {
   app.use('/api', userRouter)
   app.use('/api', authRouter)
 
-  expressSwagger({
-    swaggerDefinition: {
-      info: {
-        description: 'This is a sample server',
-        title: 'Swagger',
-        version: '1.0.0',
-      },
-      host: `localhost:${port}`,
-      basePath: '/api',
-      produces: ['application/json', 'application/xml'],
-      schemes: ['http'],
-    },
-    basedir: __dirname, //app absolute path
-    files: [routeGlob(__filename)],
-  })
+  const spec = buildSpec(__dirname, __filename)
 
-  app.use('/api-docs', swaggerUi())
+  app.get('/api-docs.json', (req: Request, res: Response) => {
+    res.json(spec)
+  })
+  app.use(
+    '/api-docs',
+    swaggerUi.serve,
+    swaggerUi.setup(spec, {
+      customSiteTitle: 'userdb API',
+      swaggerOptions: {
+        persistAuthorization: true,
+        displayRequestDuration: true,
+        docExpansion: 'list',
+        filter: true,
+      },
+    }),
+  )
 
   return app
 }

@@ -7,7 +7,7 @@ import request from 'supertest'
 import * as authService from '../src/services/auth.service'
 import * as userController from '../src/controllers/user.controller'
 import * as authController from '../src/controllers/auth.controller'
-import { corsHeaders, createApp, routeGlob } from '../src/app'
+import { corsHeaders, createApp } from '../src/app'
 import { mockRequest, mockResponse } from './helpers'
 
 const guard = authService.protectRoute as jest.Mock
@@ -43,16 +43,6 @@ beforeEach(() => {
     stub('removeAllUsers'),
   )
   ;(authController.login as jest.Mock).mockImplementation(stub('login'))
-})
-
-describe('routeGlob', () => {
-  it('scans .ts sources when running from src via ts-node', () => {
-    expect(routeGlob('/app/src/app.ts')).toBe('./routes/*.ts')
-  })
-
-  it('scans compiled .js when running from dist', () => {
-    expect(routeGlob('/app/dist/app.js')).toBe('./routes/*.js')
-  })
 })
 
 describe('corsHeaders', () => {
@@ -130,23 +120,23 @@ describe('createApp', () => {
     expect(req.body).toEqual({ name: 'renamed' })
   })
 
-  it('serves the generated Swagger spec and UI', async () => {
+  it('serves the generated OpenAPI document', async () => {
     const spec = await request(app).get('/api-docs.json')
 
     expect(spec.status).toBe(200)
+    expect(spec.body.openapi).toBe('3.0.3')
     expect(Object.keys(spec.body.paths)).toEqual(
-      expect.arrayContaining([
-        '/login',
-        '/users',
-        '/user/{id}',
-        '/user',
-      ]),
+      expect.arrayContaining(['/', '/login', '/users', '/user/{id}', '/user']),
     )
-    expect(Object.keys(spec.body.definitions)).toEqual(
-      expect.arrayContaining(['AuthLogin', 'User', 'UserUpdate']),
+    expect(Object.keys(spec.body.components.schemas)).toEqual(
+      expect.arrayContaining(['User', 'Credentials', 'LoginResult', 'Error']),
     )
+  })
 
-    const ui = await request(app).get('/api-docs')
+  it('serves the Swagger UI', async () => {
+    const ui = await request(app).get('/api-docs/')
+
     expect(ui.status).toBe(200)
+    expect(ui.text).toContain('swagger-ui')
   })
 })

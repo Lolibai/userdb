@@ -7,12 +7,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Dev (no build, auto-restart): `npm run dev` — `nodemon` + `ts-node`, configured in [nodemon.json](nodemon.json) (watches `src/` and `.env`, restarts on `.ts`/`.json` changes)
 - Build: `npm run build` (`tsc` → `dist/`), then `npm start` (`node dist/app.js`). Listens on `PORT` from the environment, default 8081
 - Typecheck only: `npm run typecheck` (`tsc --noEmit`) — must be clean, the project is on full `strict`
-- Swagger UI: http://localhost:8081/api-docs — generated at boot from JSDoc comments in the route files
+- API docs: http://localhost:8081/api-docs (Swagger UI) and `/api-docs.json` (the raw OpenAPI 3 document) — generated at boot from the `@openapi` blocks in the route files
 - Tests: `npm test` (Jest + ts-jest, specs in [tests/](tests/)); `npm run test:coverage` enforces a 100% statements/branches/functions/lines threshold and fails the run below it
 - No linter exists
 - Connection settings come from an env file (see [.env.example](.env.example)): `MONGO_URI` (default `mongodb://localhost/userdb`), `MONGO_DB` (passed as `dbName`), and `PORT`
 - **`npm run dev` reads `.env.dev`, everything else reads `.env`** — nodemon sets `NODE_ENV=development` and [src/config.ts](src/config.ts) picks the file from it. `ENV_FILE=<path>` overrides both. All env files are gitignored except `.env.example`
-- Boot logs a `DEP0169 url.parse()` deprecation warning from `express-swagger-generator` → `json-schema-ref-parser`. Cosmetic, third-party, startup-only
 
 ## Architecture
 
@@ -20,7 +19,7 @@ Express + Mongoose REST API with a Socket.IO layer for user online/offline prese
 
 [src/server.ts](src/server.ts) is the entry point (`main`, `npm start`, nodemon): it connects Mongo, creates the Socket.IO server and listens. [src/app.ts](src/app.ts) exports `createApp()`, which builds the Express app with no side effects — that split is what makes the app testable with supertest.
 
-Request path: `src/app.ts` → `src/routes/*.routes.ts` → `src/controllers/*.controller.ts` → `src/models/user.model.ts`. `src/services/` holds cross-cutting auth and socket logic. `src/types/` holds shared types and the hand-written `.d.ts` shims for `express-swagger-generator` and `express-swaggerize-ui` (neither publishes types). Both routers are mounted under `/api`.
+Request path: `src/app.ts` → `src/routes/*.routes.ts` → `src/controllers/*.controller.ts` → `src/models/user.model.ts`. `src/services/` holds cross-cutting auth and socket logic. `src/types/` holds shared types and the global augmentations. Both routers are mounted under `/api`.
 
 There is one model, `User` (`name` unique, `password` bcrypt hash, `status` boolean = online flag). [src/models/user.model.ts](src/models/user.model.ts) exports the `IUser` field interface and the `UserDocument` (`HydratedDocument<IUser>`) alias alongside the default model export.
 
@@ -28,10 +27,18 @@ There is one model, `User` (`name` unique, `password` bcrypt hash, `status` bool
 
 - `strict: true`, `esModuleInterop: true`, `rootDir: src`, `outDir: dist`. `noUnusedLocals`/`noUnusedParameters` are deliberately off.
 - **`ts-node.files` must stay `true`.** ts-node compiles per-file and would otherwise ignore the ambient declarations in `src/types/`, so `npm run dev` fails with TS7016/TS7017 while `npm run build` succeeds.
-- **`removeComments` must stay `false`.** `express-swagger-generator` re-reads the route files from disk at runtime and takes the spec from their JSDoc; enabling it would silently empty the API docs.
-- The Swagger `files` glob in [src/app.ts](src/app.ts) switches extension on `__filename` — `./routes/*.ts` under `npm run dev` (ts-node runs from `src/`), `./routes/*.js` under `npm start` (from `dist/`). A hardcoded `*.js` yields "No operations defined in spec!" in dev. `doctrine-file` parses the `.ts` sources fine.
+- **`removeComments` must stay `false`.** `swagger-jsdoc` re-reads the route files from disk at runtime and takes the spec from their `@openapi` comments; enabling it would silently empty the API docs.
 - Shared types live in [src/types/auth.ts](src/types/auth.ts): `DecodedUser` (the JWT payload shape), `SocketData`, and the `AppServer`/`AppSocket` aliases that carry `SocketData` through the Socket.IO generics.
 - [src/types/global.d.ts](src/types/global.d.ts) declares `global.io` and augments `Express.Request` with `decodedJWT`.
+
+### API docs
+
+[src/swagger.ts](src/swagger.ts) holds the whole OpenAPI 3.0.3 definition — shared schemas, reusable error responses, tags, and the security scheme. Route files carry only their own path-level `@openapi` block and `$ref` into those components.
+
+- The security scheme is **`apiKey` in the `Authorization` header, not `http`/`bearer`** — `protectRoute` reads the header verbatim, so a bearer scheme would make the UI send an unusable `Bearer <token>` value. `security: []` on an operation marks it public (only `POST /user` and `POST /login`).
+- `routeGlob` in [src/swagger.ts](src/swagger.ts) switches extension on `__filename` — `routes/*.ts` under `npm run dev` (ts-node runs from `src/`), `routes/*.js` under `npm start` (from `dist/`). A hardcoded `*.js` yields an empty spec in dev.
+- **The glob must be forward-slashed.** `routeGlobPath` normalises it, because the underlying `glob` treats a Windows backslash as an escape and silently matches nothing.
+- [tests/swagger.test.ts](tests/swagger.test.ts) asserts every operation has a summary, a tag, a 200 and (when guarded) a 401, and that every `$ref` resolves — so a new endpoint with a missing or broken doc block fails the suite.
 
 ### Auth
 
