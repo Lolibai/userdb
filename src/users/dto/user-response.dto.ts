@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger'
-import { User } from '../user.entity'
+import { User } from '../user.model'
 
 export class UserDto {
   @ApiProperty({ format: 'uuid' })
@@ -17,7 +17,7 @@ export class UserDto {
   @ApiProperty()
   updatedAt: Date
 
-  /** Drops the password hash even if a query happened to select it. */
+  /** Builds the response shape. The hash is not on `User` to begin with. */
   static from(user: User): UserDto {
     return {
       id: user.id,
