@@ -4,12 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-- Dev (no build, auto-restart): `npm run dev` — runs `src/app.ts` through `ts-node-dev`
-- Build: `npm run build` (`tsc` → `dist/`), then `npm start` (`node dist/app.js`). Listens on port 8081, hardcoded in [src/app.ts](src/app.ts)
+- Dev (no build, auto-restart): `npm run dev` — `nodemon` + `ts-node`, configured in [nodemon.json](nodemon.json) (watches `src/` and `.env`, restarts on `.ts`/`.json` changes)
+- Build: `npm run build` (`tsc` → `dist/`), then `npm start` (`node dist/app.js`). Listens on `PORT` from the environment, default 8081
 - Typecheck only: `npm run typecheck` (`tsc --noEmit`) — must be clean, the project is on full `strict`
 - Swagger UI: http://localhost:8081/api-docs — generated at boot from JSDoc comments in the route files
 - No test runner or linter exists (`npm test` is the npm placeholder that exits 1)
-- Requires a local MongoDB at `mongodb://localhost/userdb` (see [src/config.ts](src/config.ts))
+- Connection settings come from `.env` (see [.env.example](.env.example)): `MONGO_URI` (default `mongodb://localhost/userdb`), `MONGO_DB` (passed as `dbName`), and `PORT`. [src/config.ts](src/config.ts) loads them via `dotenv`
+- Boot logs a `DEP0169 url.parse()` deprecation warning from `express-swagger-generator` → `json-schema-ref-parser`. Cosmetic, third-party, startup-only
 
 ## Architecture
 
@@ -22,6 +23,7 @@ There is one model, `User` (`name` unique, `password` bcrypt hash, `status` bool
 ### TypeScript setup
 
 - `strict: true`, `esModuleInterop: true`, `rootDir: src`, `outDir: dist`. `noUnusedLocals`/`noUnusedParameters` are deliberately off.
+- **`ts-node.files` must stay `true`.** ts-node compiles per-file and would otherwise ignore the ambient declarations in `src/types/`, so `npm run dev` fails with TS7016/TS7017 while `npm run build` succeeds.
 - **`removeComments` must stay `false`.** `express-swagger-generator` parses the *compiled* `dist/routes/*.js` at runtime; enabling it would silently empty the API docs.
 - Shared types live in [src/types/auth.ts](src/types/auth.ts): `DecodedUser` (the JWT payload shape), `SocketData`, and the `AppServer`/`AppSocket` aliases that carry `SocketData` through the Socket.IO generics.
 - [src/types/global.d.ts](src/types/global.d.ts) declares `global.io` and augments `Express.Request` with `decodedJWT`.
@@ -31,7 +33,7 @@ There is one model, `User` (`name` unique, `password` bcrypt hash, `status` bool
 JWT (`jsonwebtoken`) with a **hardcoded SECRET string duplicated verbatim in three files**: [src/controllers/auth.controller.ts](src/controllers/auth.controller.ts), [src/services/auth.service.ts](src/services/auth.service.ts), [src/services/token.service.ts](src/services/token.service.ts). Change one and you must change all three.
 
 - HTTP: `protectRoute` middleware from [src/services/auth.service.ts](src/services/auth.service.ts) guards every route except `POST /api/user` (registration) and `POST /api/login`. The token is read from the raw `Authorization` header — **no `Bearer ` prefix**.
-- Sockets: `chackSocketForToken` in [src/services/token.service.ts](src/services/token.service.ts) reads the token from `socket.handshake.query.token`, used as Socket.IO middleware, and stashes the payload on `socket.data.decodedJWT`.
+- Sockets: `chackSocketForToken` in [src/services/token.service.ts](src/services/token.service.ts) reads the token from `socket.handshake.query.token`, used as Socket.IO middleware. It rejects the handshake via `next(new Error(...))` on every failure path, so a connected socket always has a verified `socket.data.decodedJWT` — the socket listeners rely on that.
 - `jwt.verify` is called synchronously (it is not a promise) and its result is cast to `DecodedUser`.
 - The whole user document (including the password hash) is signed into the JWT payload in `auth.controller.login`.
 
@@ -46,6 +48,6 @@ Events emitted to clients: `new user` (from `createUser`), `status change` (JSON
 - Error responses use a shared `ERROR_CODES` map that is **copy-pasted** into `auth.controller.ts` and `auth.service.ts` rather than shared.
 - All Mongoose access is `async`/`await` (Mongoose 8 removed callback APIs). Query failures are handled by a `try`/`catch` around the `await` that writes the same error response the old `if (err)` branch did.
 - Responses are mostly written as separate `res.status(...)` then `res.json(...)` calls.
-- Validation failures in `auth.controller.login` write a response but do **not** return, so execution continues — be aware when editing that flow.
+- **Every branch that writes an error response must `return`.** Express does not stop the handler for you, and a second `res.json()` throws `ERR_HTTP_HEADERS_SENT` from an async context, which Node 18+ turns into a process exit. The same applies to `protectRoute`: respond *and* return, never fall through to `next()`.
 - `GET /api/users` expects `orderBy`, `order`, `page`, `perPage` query params and returns `{ total, users }`; `page` is 1-based. `req.query` values are `string | string[] | ParsedQs`, so they are coerced through locals at the top of `getAllUsers`.
 - New endpoints must carry the `@route`/`@group`/`@param` JSDoc block in the route file or they will not appear in Swagger.

@@ -38,6 +38,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         errorCode: ERROR_CODES.EMPTY_FIELD_ERROR,
         message: "Provide user's name",
       })
+      return
     }
     if (
       req.body.password === null ||
@@ -49,6 +50,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         errorCode: ERROR_CODES.EMPTY_FIELD_ERROR,
         message: "Provide user's password",
       })
+      return
     }
     return User.findOne({ name: req.body.name })
       .then(async user => {
@@ -66,6 +68,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             errorCode: ERROR_CODES.INVALID_PASSWORD_ERROR,
             message: 'Invalid password',
           })
+          return
         }
         const token = jwt.sign(user.toObject(), SECRET, {
           expiresIn: TOKEN_EXPIRATION_TIME,

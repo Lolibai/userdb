@@ -6,17 +6,22 @@ import { createServer } from 'http'
 import { Server } from 'socket.io'
 import expressSwaggerGenerator from 'express-swagger-generator'
 import swaggerUi from 'express-swaggerize-ui'
-import { database } from './config'
+import { database, databaseName } from './config'
 import userRouter from './routes/user.routes'
 import authRouter from './routes/auth.routes'
 import { onconnect } from './services/sockets/websocket.service'
 import { AppServer } from './types/auth'
 
 const app = express()
-const port = 8081
+const port = Number(process.env.PORT ?? 8081)
 const expressSwagger = expressSwaggerGenerator(app)
 
-mongoose.connect(database)
+// connect() rejects on server-selection failure; without a handler that is an
+// unhandled rejection and Node kills the process. Log and keep the HTTP server
+// up — queries then fail individually with a buffering timeout.
+mongoose.connect(database, { dbName: databaseName }).catch(err => {
+  console.error('MongoDB connection error:', err)
+})
 
 app.use(cors())
 app.use(bodyParser.json())

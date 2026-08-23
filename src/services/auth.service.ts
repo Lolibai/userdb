@@ -40,6 +40,7 @@ export const protectRoute = async (
             errorCode: ERROR_CODES.EXPIRED_TOKEN_ERROR,
             message: 'Invalid token',
           })
+          return
         }
       } catch (err) {
         res.status(400)

@@ -12,24 +12,31 @@ export const chackSocketForToken = async function(
   try {
     const rawToken = socket.handshake.query.token
     if (rawToken === undefined || rawToken === null) {
+      next(new Error('Provide token'))
       return
     }
     const token = Array.isArray(rawToken) ? rawToken[0] : rawToken
-    let decodedJWT = {} as DecodedUser
+    let decodedJWT: DecodedUser
     try {
       // jwt.verify is synchronous when no callback is supplied.
       decodedJWT = jwt.verify(token, SECRET) as DecodedUser
-      const user = await User.find({ name: decodedJWT.name })
-      if (user.length === 0) {
-        return
-      }
-      await User.updateOne({ name: decodedJWT.name }, { status: true })
     } catch (err) {
       console.error(err)
+      next(new Error('Invalid token'))
+      return
     }
+    const user = await User.find({ name: decodedJWT.name })
+    if (user.length === 0) {
+      next(new Error('Invalid token'))
+      return
+    }
+    await User.updateOne({ name: decodedJWT.name }, { status: true })
+    // Only reached with a verified payload, so listeners can rely on
+    // socket.data.decodedJWT being populated.
     socket.data.decodedJWT = decodedJWT
     next()
   } catch (err) {
     console.error(err)
+    next(new Error('Internal server error'))
   }
 }
