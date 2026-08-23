@@ -1,6 +1,6 @@
 # userdb
 
-User directory REST API — NestJS, TypeORM and PostgreSQL, with a Socket.IO
+User directory REST API — NestJS, Prisma and PostgreSQL, with a Socket.IO
 presence layer.
 
 ## Run
@@ -8,7 +8,7 @@ presence layer.
 ```bash
 npm ci
 cp .env.example .env.dev        # then fill in DATABASE_URL and JWT_SECRET
-npm run migration:run           # creates the users table
+npm run migrate:deploy:dev      # creates the users table
 npm run dev                     # reads .env.dev
 ```
 

@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Build: `npm run build` (`nest build` → `dist/`), then `npm start` (`node dist/main.js`), reads `.env`
 - Typecheck: `npm run typecheck` (`tsc --noEmit`) — must be clean, the project is on full `strict`
 - Tests: `npm test`; `npm run test:coverage` enforces a **100% statements/branches/functions/lines** threshold and fails the run below it
-- Migrations: `npm run migration:generate src/database/migrations/<Name>`, `npm run migration:run`, `npm run migration:revert`
+- Migrations: `npm run migrate:dev` (authors one against `.env.dev`), `npm run migrate:deploy` / `migrate:deploy:dev` (applies), `npm run migrate:status`. `npm run prisma:generate` regenerates the client; `postinstall` does it automatically
 - API docs: http://localhost:8081/api-docs (Swagger UI), `/api-docs.json` (raw OpenAPI 3)
 - No linter exists
 
@@ -18,17 +18,18 @@ Settings come from an env file (see [.env.example](.env.example)), loaded by `@n
 
 - **`npm run dev` reads `.env.dev`, everything else reads `.env`** — `resolveEnvFile()` in [src/config/configuration.ts](src/config/configuration.ts) picks the file from `NODE_ENV`. `ENV_FILE=<path>` overrides both. Every env file is gitignored except `.env.example`.
 - `DATABASE_URL` and `JWT_SECRET` are **required** — `configuration()` throws at startup naming the missing key rather than booting half-configured.
-- **Two database roles.** `DATABASE_URL` is the runtime role (DML only). `DATABASE_URL_MIGRATIONS` is the owner role (DDL) and is used *only* by the migration CLI through [src/database/data-source.ts](src/database/data-source.ts). `synchronize` is `false` everywhere; schema changes go through migrations.
+- **Two database roles.** `DATABASE_URL` is the runtime role (DML only). `DATABASE_URL_MIGRATIONS` is the owner role (DDL); it is wired to the datasource's `directUrl` in [prisma/schema.prisma](prisma/schema.prisma), so only the migration CLI uses it.
 
 ## Architecture
 
-NestJS 11 + TypeORM + PostgreSQL. Sources in `src/`, build output in `dist/` (gitignored).
+NestJS 11 + Prisma + PostgreSQL. Sources in `src/`, build output in `dist/` (gitignored). The schema lives in [prisma/schema.prisma](prisma/schema.prisma) and the generated client in `node_modules/.prisma` — run `npm run prisma:generate` after editing the schema, or `tsc` will typecheck against a stale client.
 
 [src/main.ts](src/main.ts) exports `bootstrap()` and only calls it under `require.main === module`, so it is importable by tests. It sets the global `api` prefix — with `api-docs` and `api-docs.json` excluded, or the docs URLs would move.
 
 Three feature modules:
 
-- **`users/`** — `User` entity, `UsersService` (all repository access), `UsersController`, and the DTOs. Every response goes through `UserDto.from()`.
+- **`prisma/`** — `PrismaService` (a `PrismaClient` bound to Nest's lifecycle hooks) in a `@Global()` module, so feature modules do not import it.
+- **`users/`** — `UsersService` (all database access), `UsersController`, the DTOs, and `user.model.ts` which re-exports the Prisma row types. Every response goes through `UserDto.from()`.
 - **`auth/`** — `AuthService` (login, token verification), `JwtStrategy`, `JwtAuthGuard`, `AuthController`.
 - **`presence/`** — `PresenceGateway`, the Socket.IO layer.
 
@@ -46,10 +47,17 @@ Three feature modules:
 
 ### Data access
 
-- `User.password` is `select: false`, so it stays out of every query that does not ask for it. `findByNameWithPassword` is the one place that selects it.
-- **`repository.delete({})` throws** — TypeORM rejects empty criteria. `removeAll` uses a query builder instead.
-- Unique-violation errors (Postgres `23505`) are translated to `ConflictException` in `UsersService`; anything else is rethrown untouched.
+- **The bcrypt hash is omitted globally.** `PrismaService` passes `omit: { user: { password: true } }` to the client, so `password` is absent from every query result *and* from the `User` type. `findByNameWithPassword` is the one caller that opts back in with `omit: { password: false }` and gets `UserWithPassword`. Leaking the hash is a type error, not just a review miss.
+- Prisma error codes are translated in `UsersService`: `P2002` (unique violation) → `ConflictException`, `P2025` (record not found) → `NotFoundException`. Anything else is rethrown untouched.
+- `setStatus` uses `updateMany`, not `update`: a socket closing after its account was deleted would otherwise throw `P2025` inside the disconnect handler.
+- `findPage` issues the count and the page inside one `$transaction`, so the total cannot drift from the rows.
 - `QueryUsersDto.orderBy` is restricted to an allow-list (`SORTABLE_COLUMNS`). It reaches an `ORDER BY`, so an unchecked value would be a client-controlled column name.
+
+### Migration history
+
+`0_init` was **baselined**, not executed — the table already existed from the TypeORM era, so it is recorded as applied rather than run. `20260823020000_align_schema_with_prisma` then renamed the constraint and index to what Prisma expects and dropped defaults Prisma now generates client-side.
+
+**`prisma migrate diff` emitted invalid SQL** for that second migration: it combined `RENAME CONSTRAINT` with `ALTER COLUMN` in one `ALTER TABLE`, which Postgres rejects (`42601`). The file is hand-corrected into separate statements. Check generated SQL before deploying it.
 
 ### Validation
 
@@ -66,7 +74,7 @@ A global `ValidationPipe` runs with `whitelist`, `forbidNonWhitelisted` and `tra
 ### Tests
 
 - Jest + ts-jest, specs colocated as `src/**/*.spec.ts`, `rootDir` is `src`.
-- Repositories are mocked with `getRepositoryToken(User)`; no database is involved.
+- `PrismaService` is replaced with a plain object of `jest.fn()`s; no database is involved. `$transaction` is stubbed as `queries => Promise.all(queries)`, matching how the real client resolves an array.
 - [test/jest.setup.ts](test/jest.setup.ts) points `ENV_FILE` at a file that does not exist, so tests never load real credentials.
-- **The 100% threshold is enforced, so new code needs new tests.** Only `src/database/migrations/**` is excluded — migrations are DDL against a real database.
+- **The 100% threshold is enforced, so new code needs new tests.** `prisma/` is outside `rootDir`, so migrations are not part of the report.
 - Lazy arrows inside decorators (`forwardRef(() => X)`, `@Type(() => Number)`) count toward function coverage and need a test that actually invokes them.
