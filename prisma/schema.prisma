@@ -1,0 +1,24 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  // Runtime role: DML only.
+  url       = env("DATABASE_URL")
+  // Owner role, used by the migration CLI, which needs DDL rights.
+  directUrl = env("DATABASE_URL_MIGRATIONS")
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique @db.VarChar(255)
+  /// bcrypt hash. Omitted from every query by default; see PrismaService.
+  password  String   @db.VarChar(255)
+  /// True while the user has a live socket connection.
+  status    Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("users")
+}
