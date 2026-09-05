@@ -1,0 +1,33 @@
+# userdb on the central host, against the SHARED MongoDB.
+#
+#   docker compose -f compose.central.yml up -d --build
+#
+# No mongo service here on purpose: the database is the central shared-mongo
+# instance on this host, where `userdb` was provisioned with its own users.
+# Config and credentials come from a 0600 file outside the repo, so nothing
+# secret is ever in the build context or a compose file.
+name: userdb
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: userdb-api:current
+    container_name: userdb-api
+    restart: unless-stopped
+    env_file:
+      - /home/lolibai/.openclaw/secrets/userdb/userdb.env
+    ports:
+      # Host LAN interface only, not 0.0.0.0.
+      - "192.168.3.162:${USERDB_PORT:-8091}:8080"
+    healthcheck:
+      # Same endpoint as the image HEALTHCHECK; declared here too so
+      # `docker compose ps` reports it without depending on the image.
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits: {cpus: '1', memory: 512M}

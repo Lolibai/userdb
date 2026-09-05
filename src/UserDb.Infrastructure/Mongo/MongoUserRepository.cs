@@ -52,6 +52,27 @@ public sealed class MongoUserRepository(IMongoCollection<UserDocument> collectio
         return document?.ToDomain();
     }
 
+    public async Task<bool> PingAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            // A command against the collection's own database, so it also
+            // proves the credential still authenticates there — not just that
+            // a mongod is reachable on the port.
+            await collection.Database.RunCommandAsync<BsonDocument>(
+                new BsonDocument("ping", 1), cancellationToken: ct);
+            return true;
+        }
+        // MongoException covers auth and command failures. Server *selection*
+        // failure — the unreachable case this check exists for — surfaces as
+        // System.TimeoutException instead, so catching only MongoException let
+        // the probe throw a 500 rather than report the database down.
+        catch (Exception e) when (e is MongoException or TimeoutException)
+        {
+            return false;
+        }
+    }
+
     public async Task<User?> FindByNameAsync(string name, CancellationToken ct = default)
     {
         var document = await collection.Find(d => d.Name == name).FirstOrDefaultAsync(ct);

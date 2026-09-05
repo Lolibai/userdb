@@ -219,6 +219,27 @@ public sealed class MongoUserRepositoryTests : IAsyncLifetime
         await _sut.SetStatusAsync("000000000000000000000000", true);
         await _sut.SetStatusAsync("not-an-object-id", true);
     }
+
+    [Fact]
+    public async Task Ping_is_false_when_the_server_cannot_be_reached()
+    {
+        // The failure path is the one that matters: it is what turns the
+        // container unhealthy. Port 1 with a short selection timeout so the
+        // test costs a fraction of a second rather than the 30s default.
+        var collection = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=250")
+            .GetDatabase("unreachable")
+            .GetCollection<UserDocument>("users");
+
+        Assert.False(await new MongoUserRepository(collection).PingAsync());
+    }
+
+    [SkippableFact]
+    public async Task Ping_round_trips_a_command_to_the_database()
+    {
+        Skip.If(_sut is null, "MONGO_URI is not set");
+
+        Assert.True(await _sut!.PingAsync());
+    }
 }
 
 public static class MongoTestEnvironment
@@ -242,6 +263,3 @@ public static class MongoTestEnvironment
 
     public static string? Database => Environment.GetEnvironmentVariable("MONGO_DB");
 }
-
-[CollectionDefinition("Mongo", DisableParallelization = true)]
-public sealed class MongoCollection;

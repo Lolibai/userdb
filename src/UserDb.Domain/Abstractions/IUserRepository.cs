@@ -23,4 +23,12 @@ public interface IUserRepository
 
     /// <summary>Best-effort presence flag; a missing user is not an error.</summary>
     Task SetStatusAsync(string id, bool status, CancellationToken ct = default);
+
+    /// <summary>
+    /// Round-trips a command to the database. Exists so the container health
+    /// check can tell a live process from a live process talking to nothing —
+    /// a check that only proves the web host is listening reports healthy right
+    /// through a database outage.
+    /// </summary>
+    Task<bool> PingAsync(CancellationToken ct = default);
 }

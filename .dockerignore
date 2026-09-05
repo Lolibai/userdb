@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+coverage/
+tests/
+.git/
+.github/
+.env
+.env.*
+!.env.example
+node_modules/
