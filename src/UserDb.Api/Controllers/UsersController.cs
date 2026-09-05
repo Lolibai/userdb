@@ -30,8 +30,12 @@ public sealed class UsersController(UserService users) : ControllerBase
     public async Task<ActionResult<UserResponse>> GetById(string id, CancellationToken ct) =>
         UserResponse.From(await users.GetByIdAsync(id, ct));
 
-    /// <summary>Registers a new user. The only write endpoint that needs no token.</summary>
-    [AllowAnonymous]
+    /// <summary>
+    /// Creates a user. Requires a token like every other write: self-signup let
+    /// anyone on the network mint an account, and any account can call the
+    /// unfiltered <c>DELETE /api/users</c>. The first account comes from
+    /// <see cref="Setup.AdminSeeder"/> instead.
+    /// </summary>
     [HttpPost]
     [ProducesResponseType(typeof(UserResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

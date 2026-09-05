@@ -21,6 +21,16 @@ builder.Services.AddFrontendCors(builder.Configuration);
 
 var app = builder.Build();
 
+// The directory has no anonymous registration, so a fresh deployment needs a
+// first account from configuration or nobody can ever log in.
+using (var scope = app.Services.CreateScope())
+{
+    await AdminSeeder.SeedAsync(
+        scope.ServiceProvider.GetRequiredService<UserDb.Domain.Abstractions.IUserRepository>(),
+        scope.ServiceProvider.GetRequiredService<UserDb.Domain.Abstractions.IPasswordHasher>(),
+        app.Configuration);
+}
+
 app.UseExceptionHandler();
 app.UseCors();
 app.UseAuthentication();

@@ -28,7 +28,7 @@ Layered, dependencies pointing inwards: `UserDb.Api → UserDb.Infrastructure �
 
 ### Auth
 
-- `[Authorize]` sits on the controllers; `[AllowAnonymous]` marks the two public endpoints (registration and login). There is no global filter.
+- `[Authorize]` sits on the controllers; `[AllowAnonymous]` marks the one public endpoint, login. There is no global filter. Registration is **not** public: self-signup let anyone on the network mint an account, and any account can call the unfiltered `DELETE /api/users`. The first account comes from `AdminSeeder` (`BOOTSTRAP_USER`/`BOOTSTRAP_PASSWORD`) instead.
 - The header is standard: `Authorization: Bearer <token>`.
 - The JWT payload is minimal — `sub` and `unique_name`. It deliberately does **not** carry the user row.
 - **`OnTokenValidated` re-reads the user on every request.** Signature and expiry alone would keep honouring a token whose account has since been deleted; JwtBearer does not check that for you.

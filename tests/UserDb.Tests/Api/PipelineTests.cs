@@ -53,15 +53,19 @@ public sealed class PipelineTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Registration_and_login_are_the_only_anonymous_endpoints()
+    public async Task Login_is_the_only_anonymous_endpoint()
     {
         var client = _factory.CreateClient();
         _factory.Repository.AddAsync(Arg.Any<User>(), Arg.Any<CancellationToken>()).Returns(AUser());
 
+        // Self-signup is the whole exploit: register anonymously, log in, then
+        // call the unfiltered DELETE /api/users. Creating an account is a write
+        // like any other now.
         var register = await client.PostAsJsonAsync(
             "/api/users",
             new { name = "ada", password = "s3cret" });
-        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, register.StatusCode);
+        await _factory.Repository.DidNotReceive().AddAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/users")).StatusCode);
         Assert.Equal(
@@ -72,7 +76,7 @@ public sealed class PipelineTests : IClassFixture<ApiFactory>
     [Fact]
     public async Task A_created_user_is_returned_without_its_password_hash()
     {
-        var client = _factory.CreateClient();
+        var client = await AuthenticatedClientAsync(AUser());
         _factory.Repository.AddAsync(Arg.Any<User>(), Arg.Any<CancellationToken>()).Returns(AUser());
 
         var response = await client.PostAsJsonAsync(
@@ -85,7 +89,9 @@ public sealed class PipelineTests : IClassFixture<ApiFactory>
     [Fact]
     public async Task Validation_rejects_a_short_password_with_400()
     {
-        var response = await _factory.CreateClient().PostAsJsonAsync(
+        var client = await AuthenticatedClientAsync(AUser());
+
+        var response = await client.PostAsJsonAsync(
             "/api/users",
             new { name = "ada", password = "ab" });
 
@@ -95,10 +101,11 @@ public sealed class PipelineTests : IClassFixture<ApiFactory>
     [Fact]
     public async Task A_duplicate_name_becomes_409()
     {
+        var client = await AuthenticatedClientAsync(AUser());
         _factory.Repository.AddAsync(Arg.Any<User>(), Arg.Any<CancellationToken>())
             .Returns<Task<User>>(_ => throw new DuplicateUserNameException("ada"));
 
-        var response = await _factory.CreateClient().PostAsJsonAsync(
+        var response = await client.PostAsJsonAsync(
             "/api/users",
             new { name = "ada", password = "s3cret" });
 
